@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VideoStream (HTML prototype)</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#172033;--accent:#2746c7;--line:#d5daea;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10162a;--card:#1a2238;--ink:#eef0f7;--accent:#8da2ff;--line:#313b58;color-scheme:dark}}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+header b{font-size:1.3rem;margin-right:auto}main{max-width:900px;margin:auto;padding:16px}
+input,select,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer;color:var(--accent)}.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+video{width:100%;max-height:360px;background:#000;border-radius:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px}
+</style></head><body>
+<header><b>VideoStream <small>(HTML prototype)</small></b><span id="nav" class="row"></span></header><main id="app"></main>
+<script>
+// Data stays in memory: a page refresh clears it
+const videos=[],lists=[],subs=new Set(),history=[];
+let user=null,page='login',current=null,query='';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const canUpload=()=>user.role!=='Viewer';
+const mine=()=>videos.filter(v=>user.role==='Admin'||v.owner===user.name);
+const key=c=>user.name+'>'+c;
+function go(p,id){page=p;if(id!==undefined)current=videos.find(v=>v.id===id);if(p==='watch'){current.views++;history.unshift({u:user.name,v:current})}render()}
+function login(){const n=$('name').value.trim();if(!n)return;user={name:n,role:$('role').value};go('home')}
+function upload(){const f=$('file').files[0],t=$('title').value.trim();if(!f||!t)return alert('Choose a video and type a title');
+ videos.push({id:Date.now(),title:t,cat:$('cat').value,src:URL.createObjectURL(f),owner:user.name,views:0,likes:new Set(),comments:[]});go('home')}
+function like(){const l=current.likes;l.has(user.name)?l.delete(user.name):l.add(user.name);render()}
+function subscribe(){const k=key(current.owner);subs.has(k)?subs.delete(k):subs.add(k);render()}
+function comment(){const t=$('text').value.trim();if(t){current.comments.push({u:user.name,t});render()}}
+function newList(){const n=$('list').value.trim();if(n){lists.push({u:user.name,name:n,items:[]});render()}}
+function addTo(){const l=lists[$('pick').value];if(!l.items.includes(current))l.items.push(current);alert('Added to '+l.name)}
+function remove(){const i=videos.indexOf(current);videos.splice(i,1);lists.forEach(l=>l.items=l.items.filter(v=>v!==current));
+ for(let j=history.length-1;j>=0;j--)if(history[j].v===current)history.splice(j,1);go('home')}
+function search(q){query=q;$('grid').innerHTML=cards()}
+const link=v=>`<button onclick="go('watch',${v.id})">${esc(v.title)}</button>`;
+function cards(){return videos.filter(v=>(v.title+v.cat).toLowerCase().includes(query.toLowerCase())).map(v=>`<div class="card"><video src="${v.src}" muted preload="metadata"></video><div>${link(v)}</div><small>${esc(v.owner)}, ${v.cat}, ${v.views} views</small></div>`).join('')||'<p>No videos found. A Creator can upload one.</p>'}
+const views={
+ login:()=>`<h2>Log in</h2><div class="row"><input id="name" placeholder="Your name"><select id="role"><option>Viewer</option><option>Creator</option><option>Admin</option></select><button onclick="login()">Log in</button></div><p>Demo login: no password, no server.</p>`,
+ home:()=>`<div class="row"><input id="q" placeholder="Search title or category" value="${esc(query)}" oninput="search(this.value)"></div><div class="grid" id="grid">${cards()}</div>`,
+ upload:()=>`<h2>Upload video</h2><div class="row"><input id="title" placeholder="Title"><select id="cat"><option>Education</option><option>Technology</option><option>Music</option></select><input type="file" id="file" accept="video/*"><button onclick="upload()">Upload</button></div>`,
+ watch:()=>{const v=current,my=lists.map((l,i)=>[l,i]).filter(x=>x[0].u===user.name);return `<video src="${v.src}" controls autoplay muted></video><h2>${esc(v.title)}</h2><p>${esc(v.owner)}, ${v.views} views</p>
+ <div class="row"><button onclick="like()">Like (${v.likes.size})</button>${v.owner!==user.name?`<button onclick="subscribe()">${subs.has(key(v.owner))?'Unsubscribe':'Subscribe'}</button>`:''}
+ ${my.length?`<select id="pick">${my.map(([l,i])=>`<option value="${i}">${esc(l.name)}</option>`).join('')}</select><button onclick="addTo()">Add to playlist</button>`:''}
+ ${user.role==='Admin'||v.owner===user.name?'<button onclick="remove()">Delete</button>':''}</div>
+ <div class="row"><input id="text" placeholder="Write a comment"><button onclick="comment()">Comment</button></div>${v.comments.map(c=>`<p><b>${esc(c.u)}</b>: ${esc(c.t)}</p>`).join('')}`},
+ library:()=>`<h2>Playlists</h2><div class="row"><input id="list" placeholder="Playlist name"><button onclick="newList()">Create playlist</button></div>
+ ${lists.filter(l=>l.u===user.name).map(l=>`<h3>${esc(l.name)}</h3><div class="row">${l.items.map(link).join('')||'Empty'}</div>`).join('')}
+ <h2>Subscriptions</h2><p>${[...subs].filter(s=>s.startsWith(user.name+'>')).map(s=>esc(s.split('>')[1])).join(', ')||'None yet'}</p>
+ <h2>Watch history</h2><div class="row">${history.filter(h=>h.u===user.name).map(h=>link(h.v)).join('')||'Nothing watched yet'}</div>`,
+ dashboard:()=>{const m=mine();return `<h2>Dashboard</h2><div class="row"><div class="card">${m.length} videos</div><div class="card">${m.reduce((a,v)=>a+v.views,0)} views</div><div class="card">${m.reduce((a,v)=>a+v.likes.size,0)} likes</div><div class="card">${[...subs].filter(s=>s.endsWith('>'+user.name)).length} subscribers</div></div>${m.map(v=>`<p>${link(v)} ${v.views} views, ${v.likes.size} likes</p>`).join('')}`}
+};
+function render(){const b=(p,t)=>`<button onclick="go('${p}')">${t}</button>`;
+ $('nav').innerHTML=user?b('home','Home')+b('library','Library')+(canUpload()?b('upload','Upload')+b('dashboard','Dashboard'):'')+`<button onclick="user=null;query='';go('login')">Log out (${esc(user.name)})</button>`:'';
+ $('app').innerHTML=views[page]()}
+render();
+</script></body></html>
